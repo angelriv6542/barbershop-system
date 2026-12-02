@@ -1,0 +1,133 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  BARBER
+  CLIENT
+}
+
+enum AppointmentSource {
+  ONLINE
+  WALK_IN
+  ADMIN
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String?   @unique
+  phone        String    @unique
+  passwordHash String?   @map("password_hash")
+  role         UserRole  @default(CLIENT)
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  barberProfile      Barber?
+  clientAppointments Appointment[] @relation("ClientAppointments")
+
+  @@map("users")
+}
+
+model Barber {
+  id          String   @id @default(cuid())
+  userId      String   @unique @map("user_id")
+  displayName String   @map("display_name")
+  bio         String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schedules      BarberSchedule[]
+  scheduleBlocks ScheduleBlock[]
+  appointments   Appointment[]
+
+  @@map("barbers")
+}
+
+model Service {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  durationMin Int      @map("duration_min")
+  priceCents  Int      @map("price_cents")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  appointments Appointment[]
+
+  @@map("services")
+}
+
+model BarberSchedule {
+  id        String  @id @default(cuid())
+  barberId  String  @map("barber_id")
+  dayOfWeek Int     @map("day_of_week") // 0 = Domingo ... 6 = Sábado
+  startTime String  @map("start_time")  // Formato "HH:mm", ej. "09:00"
+  endTime   String  @map("end_time")    // Formato "HH:mm", ej. "19:00"
+  isWorking Boolean @default(true) @map("is_working")
+
+  barber Barber @relation(fields: [barberId], references: [id], onDelete: Cascade)
+
+  @@unique([barberId, dayOfWeek])
+  @@map("barber_schedules")
+}
+
+model ScheduleBlock {
+  id        String   @id @default(cuid())
+  barberId  String   @map("barber_id")
+  startsAt  DateTime @map("starts_at") @db.Timestamptz()
+  endsAt    DateTime @map("ends_at") @db.Timestamptz()
+  reason    String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  barber Barber @relation(fields: [barberId], references: [id], onDelete: Cascade)
+
+  @@index([barberId, startsAt, endsAt])
+  @@map("schedule_blocks")
+}
+
+model Appointment {
+  id           String            @id @default(cuid())
+  barberId     String            @map("barber_id")
+  serviceId    String            @map("service_id")
+  clientUserId String?           @map("client_user_id")
+  clientName   String            @map("client_name")
+  clientPhone  String            @map("client_phone")
+  source       AppointmentSource @default(ONLINE)
+  status       AppointmentStatus @default(CONFIRMED)
+  startsAt     DateTime          @map("starts_at") @db.Timestamptz()
+  endsAt       DateTime          @map("ends_at") @db.Timestamptz()
+  priceCents   Int               @map("price_cents")
+  notes        String?
+  cancelledAt  DateTime?         @map("cancelled_at") @db.Timestamptz()
+  cancelReason String?           @map("cancel_reason")
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz()
+
+  barber     Barber  @relation(fields: [barberId], references: [id], onDelete: Restrict)
+  service    Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  clientUser User?   @relation("ClientAppointments", fields: [clientUserId], references: [id], onDelete: SetNull)
+
+  @@index([barberId, startsAt, endsAt])
+  @@index([status, startsAt])
+  @@map("appointments")
+}
